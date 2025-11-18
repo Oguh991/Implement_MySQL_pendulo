@@ -13,13 +13,9 @@
 #include "esp_system.h"
 #include "esp_http_client.h"
 #include "cJSON.h"
-#include "driver/ledc.h"
-
-// Definições I2C MPU6050
 #define I2C_MASTER_SDA_IO 6
 #define I2C_MASTER_SCL_IO 7
 
-// Wi-Fi e servidor
 #define WIFI_SSID      "Casa"
 #define WIFI_PASS      "984034594"
 #define SERVER_URL     "http://192.168.0.137:5000/leituras"
@@ -28,64 +24,10 @@ static EventGroupHandle_t wifi_event_group;
 const int WIFI_CONNECTED_BIT = BIT0;
 static const char* TAG = "PENDULO";
 
-// Motores - PWM
-#define MOTOR_A_PWM_PIN   GPIO_NUM_2    // PWM Motor A
-#define MOTOR_B_PWM_PIN   GPIO_NUM_4    // PWM Motor B
-
-#define LEDC_TIMER              LEDC_TIMER_0
-#define LEDC_MODE               LEDC_LOW_SPEED_MODE
-#define LEDC_DUTY_RES           LEDC_TIMER_10_BIT // 0-1023
-#define LEDC_FREQUENCY          (1000)            // 1kHz
-
-#define LEDC_CH_MOTOR_A         LEDC_CHANNEL_0
-#define LEDC_CH_MOTOR_B         LEDC_CHANNEL_1
-
-void motor_pwm_init(void) {
-    ledc_timer_config_t ledc_timer = {
-        .speed_mode       = LEDC_MODE,
-        .duty_resolution  = LEDC_DUTY_RES,
-        .timer_num        = LEDC_TIMER,
-        .freq_hz          = LEDC_FREQUENCY,
-        .clk_cfg          = LEDC_AUTO_CLK
-    };
-    ledc_timer_config(&ledc_timer);
-
-    ledc_channel_config_t ledc_motor_a = {
-        .gpio_num       = MOTOR_A_PWM_PIN,
-        .speed_mode     = LEDC_MODE,
-        .channel        = LEDC_CH_MOTOR_A,
-        .timer_sel      = LEDC_TIMER,
-        .duty           = 0,
-        .hpoint         = 0
-    };
-    ledc_channel_config(&ledc_motor_a);
-
-    ledc_channel_config_t ledc_motor_b = {
-        .gpio_num       = MOTOR_B_PWM_PIN,
-        .speed_mode     = LEDC_MODE,
-        .channel        = LEDC_CH_MOTOR_B,
-        .timer_sel      = LEDC_TIMER,
-        .duty           = 0,
-        .hpoint         = 0
-    };
-    ledc_channel_config(&ledc_motor_b);
-}
-
-void motor_a_set_speed(uint32_t speed) {
-    if (speed > 1023) speed = 1023;
-    ledc_set_duty(LEDC_MODE, LEDC_CH_MOTOR_A, speed);
-    ledc_update_duty(LEDC_MODE, LEDC_CH_MOTOR_A);
-}
-
-void motor_b_set_speed(uint32_t speed) {
-    if (speed > 1023) speed = 1023;
-    ledc_set_duty(LEDC_MODE, LEDC_CH_MOTOR_B, speed);
-    ledc_update_duty(LEDC_MODE, LEDC_CH_MOTOR_B);
-}
-
 // Wi-Fi event handler
 static void wifi_event_handler(void* arg, esp_event_base_t event_base,
-                              int32_t event_id, void* event_data) {
+                              int32_t event_id, void* event_data)
+{
     if (event_base == WIFI_EVENT) {
         switch(event_id) {
             case WIFI_EVENT_STA_START:
@@ -106,7 +48,8 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
     }
 }
 
-void wifi_init_sta(void) {
+void wifi_init_sta(void)
+{
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -144,7 +87,6 @@ void wifi_init_sta(void) {
     ESP_LOGI(TAG, "Connected to SSID:%s", WIFI_SSID);
 }
 
-// Envio HTTP dos dados
 void enviar_dados_http(float anguloX, float anguloY, float anguloZ, float temp) {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "angulacao_x", anguloX);
@@ -175,7 +117,8 @@ void enviar_dados_http(float anguloX, float anguloY, float anguloZ, float temp) 
     free(post_data);
 }
 
-void app_main(void) {
+void app_main(void)
+{
     wifi_init_sta();
 
     i2cdev_init();
@@ -183,16 +126,6 @@ void app_main(void) {
     mpu6050_init_desc(&dev, 0x68, 0, I2C_MASTER_SDA_IO, I2C_MASTER_SCL_IO);
     mpu6050_init(&dev);
     printf("MPU6050 inicializado!\n");
-
-    // Inicializar PWM dos motores
-    motor_pwm_init();
-    printf("PWM dos motores inicializado!\n");
-
-    // Acionamento fixo de 30% nos dois motores
-    uint32_t duty_motor = 0.3 * 1023;  // Aproximadamente 307
-
-    motor_a_set_speed(duty_motor);
-    motor_b_set_speed(duty_motor);
 
     while (1) {
         mpu6050_acceleration_t accel;
@@ -209,7 +142,6 @@ void app_main(void) {
 
         printf("Angulos -> X: %.2f°, Y: %.2f°, Z: %.2f° | Temp: %.2f°C\n", anguloX, anguloY, anguloZ, temp);
 
-        // Apenas envia dados, não altera controle dos motores
         enviar_dados_http(anguloX, anguloY, anguloZ, temp);
 
         vTaskDelay(pdMS_TO_TICKS(500));
