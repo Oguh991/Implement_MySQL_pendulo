@@ -13,6 +13,8 @@
 #include "esp_system.h"
 #include "esp_http_client.h"
 #include "cJSON.h"
+#include "driver/ledc.h"   // Adicionado para PWM dos motores
+
 #define I2C_MASTER_SDA_IO 6
 #define I2C_MASTER_SCL_IO 7
 
@@ -23,6 +25,62 @@
 static EventGroupHandle_t wifi_event_group;
 const int WIFI_CONNECTED_BIT = BIT0;
 static const char* TAG = "PENDULO";
+
+// ---------- Configuração PWM Motores ----------
+#define MOTOR_A_PWM_PIN   GPIO_NUM_2    // Motor A (GPIO2)
+#define MOTOR_B_PWM_PIN   GPIO_NUM_4    // Motor B (GPIO4)
+
+#define LEDC_TIMER              LEDC_TIMER_0
+#define LEDC_MODE               LEDC_LOW_SPEED_MODE
+#define LEDC_DUTY_RES           LEDC_TIMER_10_BIT // 0 a 1023
+#define LEDC_FREQUENCY          (1000)            // 1kHz
+
+#define LEDC_CH_MOTOR_A         LEDC_CHANNEL_0
+#define LEDC_CH_MOTOR_B         LEDC_CHANNEL_1
+
+void motor_pwm_init(void) {
+    ledc_timer_config_t ledc_timer = {
+        .speed_mode       = LEDC_MODE,
+        .duty_resolution  = LEDC_DUTY_RES,
+        .timer_num        = LEDC_TIMER,
+        .freq_hz          = LEDC_FREQUENCY,
+        .clk_cfg          = LEDC_AUTO_CLK
+    };
+    ledc_timer_config(&ledc_timer);
+
+    ledc_channel_config_t ledc_motor_a = {
+        .gpio_num       = MOTOR_A_PWM_PIN,
+        .speed_mode     = LEDC_MODE,
+        .channel        = LEDC_CH_MOTOR_A,
+        .timer_sel      = LEDC_TIMER,
+        .duty           = 0,
+        .hpoint         = 0
+    };
+    ledc_channel_config(&ledc_motor_a);
+
+    ledc_channel_config_t ledc_motor_b = {
+        .gpio_num       = MOTOR_B_PWM_PIN,
+        .speed_mode     = LEDC_MODE,
+        .channel        = LEDC_CH_MOTOR_B,
+        .timer_sel      = LEDC_TIMER,
+        .duty           = 0,
+        .hpoint         = 0
+    };
+    ledc_channel_config(&ledc_motor_b);
+}
+
+void motor_a_set_speed(uint32_t speed) {
+    if (speed > 1023) speed = 1023;
+    ledc_set_duty(LEDC_MODE, LEDC_CH_MOTOR_A, speed);
+    ledc_update_duty(LEDC_MODE, LEDC_CH_MOTOR_A);
+}
+
+void motor_b_set_speed(uint32_t speed) {
+    if (speed > 1023) speed = 1023;
+    ledc_set_duty(LEDC_MODE, LEDC_CH_MOTOR_B, speed);
+    ledc_update_duty(LEDC_MODE, LEDC_CH_MOTOR_B);
+}
+// ---------- Fim Configuração PWM Motores ----------
 
 // Wi-Fi event handler
 static void wifi_event_handler(void* arg, esp_event_base_t event_base,
@@ -126,6 +184,14 @@ void app_main(void)
     mpu6050_init_desc(&dev, 0x68, 0, I2C_MASTER_SDA_IO, I2C_MASTER_SCL_IO);
     mpu6050_init(&dev);
     printf("MPU6050 inicializado!\n");
+
+    // --------------- Inicialização dos motores ----------------
+    motor_pwm_init();
+    // PWM com 30% da carga (aprox. 307)
+    uint32_t duty_motor = (uint32_t)(0.3 * 1023);
+    motor_a_set_speed(duty_motor);
+    motor_b_set_speed(duty_motor);
+    // -----------------------------------------------------
 
     while (1) {
         mpu6050_acceleration_t accel;
